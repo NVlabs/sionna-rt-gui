@@ -744,11 +744,6 @@ class SionnaRtGui:
             )
             self.paths_cir = self.paths.cir(normalize_delays=True, out_type="numpy")
 
-            # If self.paths_cir[0] has no elements, replace self.paths_taps with zeros, first element = 1e-10
-            if np.sum(self.paths_cir[0]) == 0:
-                # Set the first element to 1e-10
-                self.paths_taps[0, 0, 0, 0, 0, 0] = 1e-10
-
     def compute_paths(self) -> rt.Paths | None:
         if not self.scene._transmitters or not self.scene._receivers:
             return None

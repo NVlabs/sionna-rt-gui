@@ -448,6 +448,21 @@ def compute_thermal_noise_power(
     return K_BOLTZMANN * temperature_k * bandwidth_hz
 
 
+def _select_cir_taps(taps: np.ndarray, num_taps: int) -> tuple[np.ndarray, np.ndarray]:
+    """Select the strongest taps per link and OFDM symbol for the SRK emulator.
+
+    For live and batch playback, an all-zero symbol gets a synthetic tap in
+    bin 0 so normalization yields a unit tap with gain 1e-10. This keeps the
+    emulator signal present without modifying the ray-traced CIR.
+    """
+    empty = ~np.any(taps, axis=-1)
+    if empty.any():
+        taps = taps.copy()
+        taps[empty, 0] = 1e-10
+    indices = np.argsort(np.abs(taps), axis=-1)[..., ::-1][..., :num_taps]
+    return np.take_along_axis(taps, indices, axis=-1), indices
+
+
 def prepare_and_normalize_cir(
     taps: np.ndarray,
     tx_index: int,
@@ -466,10 +481,7 @@ def prepare_and_normalize_cir(
     """
     # Input shape: [num_rx, num_rx_ant, num_tx, num_tx_ant, num_time_steps, l_max - l_min + 1]
     taps = taps[rx_index, 0, tx_index, 0, ...]  # [S, num_delay_bins] complex
-
-    # Retain only the num_taps largest absolute taps per symbol
-    tap_indices = np.argsort(np.abs(taps), axis=1)[:, ::-1][:, :num_taps]
-    taps = np.take_along_axis(taps, tap_indices, axis=1)  # [S, T] complex
+    taps, tap_indices = _select_cir_taps(taps, num_taps)
 
     # Convert to interleaved real/imag: [S, T] complex -> [S, 2*T] float
     taps_ri = np.stack([taps.real, taps.imag], axis=-1).reshape(taps.shape[0], -1)
@@ -506,9 +518,7 @@ def prepare_and_normalize_cir_batch(
     # Shape: [num_rx, num_rx_ant, num_tx, num_tx_ant, num_time_steps, l_max - l_min + 1]
     taps = taps[rx_index, 0, tx_index, 0, ...]
     num_time_steps = taps.shape[-2]
-    # Retain only the num_taps largest absolute taps at each time step
-    tap_indices = np.argsort(np.abs(taps), axis=-1)[..., ::-1][..., :num_taps]
-    taps = np.take_along_axis(taps, tap_indices, axis=-1)
+    taps, tap_indices = _select_cir_taps(taps, num_taps)
 
     # Convert to real/imag compatible with the C complex type
     taps = np.reshape(
